@@ -1,0 +1,31 @@
+COOPERATIVA AHORRO FICTICIA DEL SUR LTDA.
+Estado de movimientos - Cuenta de Ahorro Vista N° 000-11223344
+Titular: CLIENTE DE PRUEBA
+Período: 01/09/2026 al 25/10/2026
+
+Fecha Operación;Descripción;Cargo ($);Abono ($);Saldo Disponible ($)
+01/09/2026;Abono remuneración;;46000;896000
+05/09/2026;Compra supermercado;26000;;870000
+06/09/2026;Abono remuneración;;157000;1027000
+07/09/2026;Compra farmacia;17000;;1010000
+08/09/2026;Compra combustible;115000;;895000
+09/09/2026;Compra farmacia;31000;;864000
+13/09/2026;Compra supermercado;152000;;712000
+14/09/2026;Compra farmacia;169000;;543000
+15/09/2026;Compra combustible;20000;;523000
+17/09/2026;Compra supermercado;150000;;373000
+19/09/2026;Pago arriendo;115000;;258000
+21/09/2026;Pago servicio luz;154000;;104000
+24/09/2026;Transferencia recibida;;34000;138000
+26/09/2026;Abono remuneración;;32000;170000
+27/09/2026;Compra supermercado;166000;;4000
+29/09/2026;Pago internet;144000;;-140000
+03/10/2026;Abono remuneración;;127000;-13000
+07/10/2026;Abono remuneración;;84000;71000
+09/10/2026;Transferencia recibida;;70000;141000
+10/10/2026;Pago arriendo;142000;;-1000
+14/10/2026;Abono remuneración;;122000;121000
+17/10/2026;Pago servicio luz;38000;;83000
+21/10/2026;Transferencia recibida;;95000;178000
+23/10/2026;Pago internet;115000;;63000
+24/10/2026;Pago servicio luz;150000;;-87000
