@@ -1,344 +1,121 @@
 # Pantalla: Perfil Financiero
 
 **Ruta:** `/(auth)/financial-profile`
-**Archivo principal:** `front-walvy/expo/features/profile/ui/FinancialProfileScreen.tsx`
+**Pantalla:** `front-walvy/expo/features/profile/ui/FinancialProfileScreen.tsx`
 **Hook:** `front-walvy/expo/features/profile/hooks/useFinancialProfile.ts`
 
----
-
-## 1. Propósito
-
-La pantalla "Tu perfil financiero" consolida la lectura financiera del usuario a partir de dos fuentes de datos: el perfil manual (declarado en onboarding) y la cartola importada (statement-imports). Muestra ingresos, disponible, compromisos, recurrentes e instrumentos, adaptando el contenido según cuántos datos están disponibles.
+Verificado contra `fix/bug57-retomar-onboarding-feedback` (front-walvy#383, base `qa`) el 2026-10-30.
 
 ---
 
-## 2. Los 4 casos de perfil
+## 1. Qué es
 
-La pantalla tiene **4 estados distintos** derivados de la combinación de datos disponibles.
+«Tu perfil financiero» (M02) resume el mes del usuario. **M02 no calcula nada propio salvo el Disponible**: cada bloque lo produce su dueño y la pantalla lo proyecta (Doc. Funcional M02 v1.3, BDD-M02-15: «consumir output canónico; no reconstruir recurrencia, vencimiento, pago ni Margen»).
 
-| Caso | Condición | Qué muestra | Acción principal |
-|------|-----------|-------------|------------------|
-| **A** | Sin perfil manual + sin cartola | Vista difuminada con datos falsos | Comenzar onboarding |
-| **B** | Sin perfil manual + con cartola | Datos reales de cartola + CTA de mejora | Completar onboarding |
-| **C** | Con perfil manual + cartola insuficiente | Banner de advertencia + datos de perfil | Continuar onboarding |
-| **D** | Con perfil manual + cartola con ingreso | Resumen completo sin fricción | Editar perfil |
-
-### Lógica de derivación — `deriveCase()`
-
-```typescript
-export function deriveCase(
-  profile: FinancialProfile | null,
-  metrics: FinancialMetrics | null,
-  summary: ImportSummaryResponse | null,
-): ProfileCase {
-  const hasProfile    = !!profile;
-  const hasCartola    = !!metrics;
-  // Si summary no cargó pero hay cartola, asumir suficiente (optimista)
-  const sufficientDoc = hasCartola && (summary === null || summary.detected.hasIncome);
-
-  if (!hasProfile && !hasCartola)    return "A";
-  if (!hasProfile && hasCartola)     return "B";
-  if (hasProfile  && !sufficientDoc) return "C";
-  return "D";
-}
-```
-
-**Por qué optimista en `summary === null`:** Si `getImportSummary` falla por error de red pero hay cartola, no queremos degradar al usuario a Caso C cuando sus datos pueden estar bien. Se asume suficiente y se verifica en el siguiente load.
+Un bloque sin dato **no desaparece ni se vuelve $0**: conserva su lugar con barras neutras (CT-M02-02). El diseño de ese estado está pendiente de un rediseño del diseñador (2026-10-28).
 
 ---
 
-## 3. Fuentes de datos
+## 2. Los cuatro casos
 
-### Hook: `useFinancialProfile`
+`deriveCase(profile, diagnosis, onboardingIncomplete)`:
 
-Llama a **3 endpoints en paralelo** al montar:
+| Caso | Condición | Modal de entrada | CTA principal |
+|---|---|---|---|
+| **A** | Sin perfil y sin diagnóstico (404 de `/profile/diagnosis`) | «Aún no podemos mostrar tu perfil» | Preparar mi perfil |
+| **B** | Sin perfil, con diagnóstico, onboarding **no** iniciado | «Tu perfil ya tiene una base inicial» | Mejorar precisión |
+| **C** | Onboarding iniciado sin terminar, **o** perfil con suficiencia `partial`/`insufficient`/`blocked` | «Tu perfil ya muestra señales útiles» | Continuar mi perfil |
+| **D** | Perfil con suficiencia `sufficient` | «¡Felicidades! Tu perfil financiero está al día.» | CTA dominante del backend |
 
-| Endpoint | Función | Resultado |
-|----------|---------|-----------|
-| `GET /profile/financial` | `getFinancialProfile()` | `FinancialProfile` — ingreso declarado, capacidad de pago, nota de compromisos |
-| `GET /statement-imports` → líneas | `listImports()` + `getImportLines(id)` | `FinancialMetrics` — calculado desde movimientos |
-| `GET /statement-imports/:id/summary` | `getImportSummary(id)` | `ImportSummaryResponse` — semáforo y flags de detección |
-
-**Flujo de carga:**
-
-```
-mount → Promise.allSettled([getFinancialProfile(), loadMetricsAndSummary()])
-         ↓
-loadMetricsAndSummary():
-  listImports() → toma el último con status="parsed"
-  Promise.allSettled([getImportLines(id), getImportSummary(id)])
-  calcMetrics(lines) → FinancialMetrics
-```
-
-`Promise.allSettled` en ambos niveles garantiza que un fallo parcial no bloquea el resto.
-
-### Tipos clave
-
-```typescript
-// Perfil manual (onboarding)
-interface FinancialProfile {
-  monthlyIncomeEstimate: number;
-  estimatedPaymentCapacity: number;
-  stableExpensesNote: string;
-}
-
-// Calculado desde líneas de cartola
-interface FinancialMetrics {
-  totalIncome: number;
-  totalExpense: number;
-  disponible: number;
-  compromisos: CompromisoItem[];        // gastos fijos agrupados (top 5)
-  totalCompromisos: number;
-  topRecurrentes: RecurrentItem[];      // ant expenses agrupados (top 6)
-  instrumentos: string[];               // Efectivo, Débito, Crédito, Transferencia
-}
-
-// Del endpoint /summary
-interface ImportSummaryResponse {
-  detected: {
-    hasIncome: boolean;
-    hasFixedExpenses: boolean;
-    hasRecurringPayments: boolean;
-    hasRecentMovements: boolean;
-    hasPaymentInstruments: boolean;
-    hasTransfers: boolean;
-  };
-  semaforo: {
-    light: 'green' | 'yellow' | 'red';
-    totalIncome: number;
-    totalExpense: number;
-    ratio: number;
-  };
-}
-```
-
-### `calcMetrics()` — qué calcula
-
-| Métrica | Fuente en líneas | Criterio |
-|---------|-----------------|---------|
-| `totalIncome` | `movementType === "income"` | Suma de montos |
-| `totalExpense` | `movementType === "expense"` | Suma de montos |
-| `disponible` | `totalIncome - totalExpense` | Puede ser negativo |
-| `compromisos` | `flowType === "fixed" && !isTransfer` | Top 5 por monto, agrupados por descripción |
-| `topRecurrentes` | `isAntExpense === true` | Top 6 por monto, agrupados por descripción |
-| `instrumentos` | heurística por `branch` y `description` | Inferencia por palabras clave |
+- **Salir en G3** (análisis en curso) da **Caso A**: todavía no hay diagnóstico. El Caso C de M02-09 aparece al salir en G4 («Revisa tus documentos»).
+- **A, B y C retoman el onboarding** con `resumeOnboarding()`: consulta `getOnboardingStatus()` y abre la pantalla del `currentGate` (`ONBOARDING_GATE_ROUTE`, G1→foco, G2→carga, G3→análisis, G4→revisión, G5→primera lectura). Mientras consulta, el botón (`RetomarCtaButton`) muestra spinner, queda deshabilitado y una ref descarta toques repetidos (BUG-57).
+- **D** muestra el CTA de `diagnosis.dominantCtaType`. El catálogo de CTAs del Perfil está pendiente (BUG-127).
 
 ---
 
-## 4. Arquitectura de componentes
+## 3. Fuentes de cada bloque
 
-La pantalla sigue el **patrón de sub-componentes nombrados** — funciones definidas antes del export principal.
+`load()` pide todo con `Promise.allSettled`: un fallo parcial no tumba el resto.
+
+| Bloque | Dueño | Fuente | Sin dato |
+|---|---|---|---|
+| Ingreso principal | M01/M05 + manual | `selectIngresoPrincipal(profile, summary)`: sueldo detectado (`summary.detectedMonthlyIncome > 0`) → «Calculado»; si no, `profile.monthlyIncomeEstimate` → «Sueldo»; si no, sin dato | Barra (`SinDatoValor`) |
+| Disponible | **M02** | `profile.disponible` de `GET /profile/financial`, leído con `resolveDisponible`; editable con el lápiz (`DisponibleSheet`, `PUT`/`DELETE` del Disponible) | Barra; el lápiz sigue visible |
+| Salud de deuda | M04 | `profile.debtHealth` | «Sin datos suficientes» |
+| Ruta despeje | M04 | `GET /debts/route/current` → `eligibility` | Texto de su estado |
+| Compromisos | **M06 (pendiente)** | **Ninguna.** Siempre sin dato hasta el contrato M06 → Perfil (BUG-127) | Barras |
+| Top recurrentes | M05 | `GET /budget/recurrentes?month=<mes del diagnóstico>` | Barras |
+| Instrumentos detectados | M05 | `GET /profile/financial/instruments` (agrupado por institución) | Barras |
+| Regla financiera activa (D) | M02 | `profile.activeFinancialRule.nameEs`; sin elección, el backend manda `50/30/20` (`system_default`) | — |
+| Precisión (D) | Backend | `resolvePrecision(diagnosis.sufficiencyStatus)`: sufficient→Alta, partial→Media, insufficient/blocked→Baja | — |
+| Sin categorizar (D) | M05 | `diagnosis.uncategorizedMovementsCount` | Se oculta |
+
+### Ingreso: todos los documentos, sin sumar
+`loadSummary()` lee el `summary` de **todos** los imports `parsed` y se queda con el de mayor `detectedMonthlyIncome` (`summaryConMasIngreso`). No se suma: dos cartolas de la misma cuenta traerían el mismo sueldo dos veces. Las líneas de los imports **no se descargan**.
+
+Sin sueldo detectado ni ingreso declarado, el ingreso queda **sin dato**. El total de abonos (rentabilidad, transferencias recibidas) no es ingreso principal (WBUG-70).
+
+### Top recurrentes: el mes de la lectura
+`/profile/diagnosis` sin `month` devuelve el último mes con lectura, que no tiene por qué ser el mes en curso (una cartola de septiembre leída en octubre). El Top se pide para `diagnosis.month`; sin diagnóstico, sin `month` (el backend usa el mes en curso).
+
+La definición de «recurrente» (umbral de 1 mes en el backend, sin contrato M05) está pendiente en BUG-127.
+
+### Compromisos: por qué no se arma desde la cartola
+Antes se calculaba en el front con las líneas `flowType === "fixed"` del último import (`calcMetrics`, eliminado en front-walvy#383). Desde back-walvy#437 (BUG-129) esos gastos fijos llegan a M06 como **candidatos sin confirmar**, y la detección de un movimiento no confirma un compromiso. Mostrarlos en el Perfil contradecía a M06 y a BDD-M02-15.
+
+Contradicción abierta (BUG-127): M02 v1.3 (X02-06, IF-M02-006) pide un resumen de M06; M06 v1.0 (CT-M06-15) dice que el Perfil solo recibe una señal de calidad, sin montos. Opciones planteadas: contador desde `GET /payments/summary`, subtotal con cobertura, o lista con montos con excepción de Producto. Dirección acordada con Miguel: los compromisos del Perfil son los de M06.
+
+---
+
+## 4. Componentes
 
 ```
 FinancialProfileScreen
-├── BlurAmount              — wrapper con BlurView absoluteFill (iOS blur nativo)
-├── Chip                    — etiqueta de instrumento detectado
-├── IngresoRow              — tarjetas duales: Ingreso principal + Disponible
-├── AlertsRow               — Salud de deuda + Ruta despeje (siempre visible)
-├── CompromisosCard         — lista de gastos fijos con total
-├── TopRecurrentesCard      — scroll horizontal de gastos hormiga
-├── InstrumentosCard        — chips de instrumentos detectados
-├── CompletarPerfilCta      — CTA teal para completar perfil (Caso D)
-├── ContinuarOnboardingBanner — banner amarillo de advertencia (Caso C)
-├── MejorarPrecisionCta     — CTA teal para mejorar precisión (Caso B)
-├── PrepararPerfilCta       — CTA con lista de features, primer onboarding (Caso A)
-├── BlurredProfileView      — vista completa con datos falsos difuminados (Caso A)
-├── NoDataModal             — modal "Aún no podemos mostrar tu perfil" (Caso A)
-└── EditModal               — sheet bottom para editar perfil manual
+├── IngresoRow                 — Ingreso principal + Disponible (lápiz)
+├── SinDatoValor               — barra de cifra sin dato, a11y «Sin dato»
+├── AlertsRow                  — Salud de deuda + Ruta despeje
+├── SaludDeudaExplicacion      — explicación de Salud de deuda, si existe
+├── CompromisosPlaceholderCard — Compromisos sin dato (siempre, hasta BUG-127)
+├── TopRecurrentesCard / TopRecurrentesPlaceholderCard
+├── InstrumentosCard / InstrumentosPlaceholderCard
+├── ReglaActivaRow · PrecisionRow · SinCategorizarCard   — solo D
+├── DominantCtaBanner          — CTA del backend (D)
+├── MejorarPrecisionCta (B) · CompletarPerfilCta (C) · PrepararPerfilCta (A)
+│     └── RetomarCtaButton     — spinner + guard de doble toque
+├── LecturaNoConfirmadaNotice  — C cuando el diagnóstico falló por red
+├── BlurredProfileView         — Caso A: todas las tarjetas con barras
+├── NoDataModal                — modal de entrada por caso (ENTRY_MODAL_COPY)
+└── DisponibleSheet            — edición del Disponible (archivo aparte)
 ```
 
-### Props pattern
-
-Cada sub-componente recibe `isDark: boolean`, `theme: any` (del ThemeProvider) y `cs: CardStyle` (helper `getCardStyle(isDark, theme)`) para no calcular el estilo dinámico en cada uno.
-
-```typescript
-type CardStyle = { bg: string; border: string; shadow: object };
-
-function getCardStyle(isDark: boolean, theme: any): CardStyle {
-  return {
-    bg:     isDark ? theme.card : CARD_BG,
-    border: isDark ? theme.border : CARD_BORDER,
-    shadow: Platform.select({ ios: { shadowColor: isDark ? "#202B35" : TEAL, ... } }),
-  };
-}
-```
-
-> **Regla B03:** `shadowColor` va inline, nunca en `StyleSheet.create`. Dark usa `#202B35`, light usa `TEAL (#1B6B73)`.
+- **Caso A usa barras, no blur.** El `BlurView` sobre montos de ejemplo dejaba las cifras legibles en Android (M02-07); el usuario no debe ver datos que parezcan suyos.
+- **`DisponibleSheet`** se cierra arrastrando el tirador o el título (mismo `PanResponder` que `CaptureManualSheet`).
+- Tipografía: Manrope (`fontFamily.*`). Figma sigue en Aptos y eso no es divergencia.
 
 ---
 
-## 5. Caso A — Vista difuminada (`BlurredProfileView`)
+## 5. Pendientes
 
-Cuando no hay ningún dato, en lugar de una pantalla vacía se muestra una **preview con datos falsos difuminados** para comunicar qué verá el usuario cuando complete su perfil.
-
-### Técnica de blur
-
-React Native no soporta `filter: blur()` por elemento. El patrón usado:
-
-```tsx
-// BlurAmount: el contenido se renderiza primero, luego BlurView lo tapa
-function BlurAmount({ children, isDark, wrapStyle }) {
-  return (
-    <View style={[styles.blurAmountWrap, wrapStyle]}>  {/* overflow: hidden */}
-      {children}
-      <BlurView
-        intensity={isDark ? 16 : 22}
-        tint={isDark ? "dark" : "light"}
-        style={StyleSheet.absoluteFillObject}   // cubre exactamente el padre
-      />
-    </View>
-  );
-}
-```
-
-Se usa `overflow: hidden` en el wrapper para que el blur no se escape. `BlurView` se pone **después** de `children` en el árbol para quedar encima en z-order y difuminar lo que hay debajo.
-
-**Prop `wrapStyle`:** Necesario porque el wrapper base tiene `alignSelf: flex-start`, lo que rompe hijos con `flex: 1`. Para filas con etiqueta + monto:
-- Etiqueta: `wrapStyle={{ flex: 1 }}`
-- Monto: `wrapStyle={{ alignSelf: "flex-end" }}`
-
-Para secciones completas (Top recurrentes) se usa un `BlurView absoluteFill` directo sobre el contenedor:
-```tsx
-<View style={styles.blurSection}>   {/* overflow: hidden, position: relative */}
-  {/* contenido */}
-  <BlurView intensity={20} tint="light" style={StyleSheet.absoluteFillObject} />
-</View>
-```
+| Tema | Dónde |
+|---|---|
+| Contrato M06 → Perfil para Compromisos | BUG-127 · front-walvy#339 |
+| Definición de Top recurrentes (umbral, M05/M06, subcategoría vs comercio) | BUG-127 · front-walvy#339 |
+| Catálogo de CTAs del Caso D | BUG-127 |
+| Rediseño del estado sin dato | Diseñador (2026-10-28) |
+| Medición de tiempos de carga por tramo | BUG-61 |
 
 ---
 
-## 6. Modal "Sin onboarding" (`NoDataModal`)
+## 6. Archivos
 
-Se dispara automáticamente en **Caso A**. Diseño de Figma `4340:10425`.
+| Archivo | Qué |
+|---|---|
+| `features/profile/ui/FinancialProfileScreen.tsx` | Pantalla y sub-componentes |
+| `features/profile/hooks/useFinancialProfile.ts` | `load`, `deriveCase`, `selectIngresoPrincipal`, `loadSummary` |
+| `features/profile/ui/DisponibleSheet.tsx` | Editor del Disponible |
+| `features/profile/disponible.ts` · `precision.ts` · `saludDeuda.ts` | Reglas puras de cada bloque |
+| `features/auth/utils/onboardingGates.ts` | Gate pendiente → pantalla |
+| `api/financialProfileService.ts` | Perfil, Disponible, instrumentos |
+| `api/budgetService.ts` | `listTopRecurrentes(month)` |
 
-### Reglas de disparo
-
-```typescript
-// 1. Carga inicial — cuando loading termina por primera vez
-useEffect(() => {
-  if (!loading && profileCase === "A") setShowOnboardingModal(true);
-}, [loading]);
-
-// 2. Re-entrada — cada vez que la pantalla gana foco (volver desde otra pantalla)
-useFocusEffect(
-  React.useCallback(() => {
-    if (!loading && profileCase === "A") setShowOnboardingModal(true);
-  }, [loading, profileCase])
-);
-```
-
-`useFocusEffect` es de `expo-router` y se ejecuta en cada navegación hacia la pantalla, no solo en el mount. Esto garantiza que si el usuario cierra el modal con "Ahora no", sale a `/profile`, y vuelve a entrar, el modal reaparece.
-
-### Diseño del modal
-
-- **Siempre light** — colores estáticos, no adapta a dark mode (decisión de diseño)
-- Overlay: `rgba(39,57,59,0.7)` — del teal oscuro de Walvy
-- Card: `bg=#FFFDFD`, `border=#E6DED2`, `border-radius=16`
-- Mascota en círculo: `160x160`, `bg=#F2EFE9`, `border-radius=80`
-- "Ahora no": estilo terciario — `color=#177E96 (LINK_TERCIARIO)`, subrayado
-
-### Navegación desde el modal
-
-```typescript
-function handlePrepare() {
-  setShowOnboardingModal(false);
-  router.push("/(auth)/onboarding");
-}
-```
-
----
-
-## 7. Routing por caso en el JSX principal
-
-```tsx
-{loading ? <ActivityIndicator />
-: error   ? <ErrorText />
-: profileCase === "A" ? <BlurredProfileView onPrepare={handlePrepare} ... />
-: profileCase === "B" ? (
-    <>
-      <IngresoRow ingresoMensual={metrics.totalIncome} hasManualIncome={false} ... />
-      <AlertsRow hasMetrics={true} hasProfile={false} ... />
-      <CompromisosCard ... />
-      <TopRecurrentesCard ... />
-      <InstrumentosCard ... />
-      <MejorarPrecisionCta onPress={handleMejorar} ... />
-    </>
-  )
-: profileCase === "C" ? (
-    <>
-      <ContinuarOnboardingBanner onPress={handleContinuarOnboarding} ... />
-      <IngresoRow ingresoMensual={profile.monthlyIncomeEstimate} hasManualIncome={true} ... />
-      <AlertsRow hasMetrics={false} hasProfile={true} ... />
-      <CompletarPerfilCta onPress={handleContinuarOnboarding} ... />
-    </>
-  )
-: /* Caso D */ (
-    <>
-      <IngresoRow ... />
-      <AlertsRow hasMetrics={true} hasProfile={true} ... />
-      <CompromisosCard ... />
-      <TopRecurrentesCard ... />
-      <InstrumentosCard ... />
-      <CompletarPerfilCta onPress={handleOpenModal} ... />   {/* editar perfil */}
-    </>
-  )
-}
-```
-
-**Diferencia Caso B vs D en `IngresoRow`:**
-- B: `ingresoMensual = metrics.totalIncome`, `hasManualIncome = false` → subtítulo "Calculado"
-- D: `ingresoMensual = profile.monthlyIncomeEstimate ?? metrics.totalIncome`, `hasManualIncome = !!profile.monthlyIncomeEstimate` → subtítulo "Sueldo" si hay dato manual
-
----
-
-## 8. Tokens de diseño
-
-| Token | Valor | Uso |
-|-------|-------|-----|
-| `DEEP_TEAL` | `#103F43` | Títulos en light mode |
-| `TEAL` | `#1B6B73` | Botones primarios, sombras light |
-| `CARD_BG` | `#FFFDFD` | Fondo de tarjetas en light |
-| `CARD_BORDER` | `#E6DED2` | Borde de tarjetas en light |
-| `AMOUNT_COLOR` | `rgba(16,63,67,0.8)` | Montos en light |
-| `SUBTITLE_COLOR` | `rgba(31,42,51,0.8)` | Subtítulos en light |
-| `LINK_TERCIARIO` | `#177E96` | "Ahora no", "Ver todos los pagos" |
-| `RED_BORDER` | `#EF6060` | Tarjeta Salud de deuda |
-| `RED_TEXT` | `#AB3737` | Texto en alerta roja |
-| `YELLOW_BORDER` | `#DDBF50` | Tarjeta Ruta despeje, banner Caso C |
-| `YELLOW_TEXT` | `#99812C` | Texto en alerta amarilla |
-
-**Fuentes:**
-```typescript
-fontFamily.semiBold  = "Aptos-SemiBold"  // títulos, labels, montos
-fontFamily.display   = "Aptos-Display"   // montos grandes
-fontFamily.regular   = "Aptos"           // body, subtítulos
-fontFamily.bold      = "Aptos-Bold"      // totales
-```
-
----
-
-## 9. Pendiente / Futuro (Módulo 4)
-
-| Feature | Dato disponible | Estado |
-|---------|----------------|--------|
-| Semáforo de salud de deuda | `summary.semaforo.light` | Sin UI — dato ya llega del backend |
-| Ratio ingreso/gasto | `summary.semaforo.ratio` | Sin UI |
-| Ruta despeje | `summary.semaforo` + perfil | Módulo 4 |
-| Score de confianza del perfil | — | Por definir |
-
-La `AlertsRow` ya muestra los placeholders ("Requiere atención", "Datos por confirmar") listos para conectarse a `summary.semaforo.light` cuando el Módulo 4 los implemente.
-
----
-
-## 10. Archivos relevantes
-
-| Archivo | Descripción |
-|---------|-------------|
-| `front-walvy/expo/features/profile/ui/FinancialProfileScreen.tsx` | Pantalla principal + todos los sub-componentes |
-| `front-walvy/expo/features/profile/hooks/useFinancialProfile.ts` | Hook: datos, `deriveCase`, `ProfileCase` type |
-| `front-walvy/expo/api/financialProfileService.ts` | `getFinancialProfile`, `upsertFinancialProfile` |
-| `front-walvy/expo/api/statementImportService.ts` | `listImports`, `getImportLines`, `getImportSummary` |
-| `front-walvy/expo/api/types/cartola.ts` | `ImportSummaryResponse`, `ImportLineItem`, `NormalizedLine` |
-| `front-walvy/expo/constants/profileStyles.ts` | `profileLayout`, `profileTypography`, `getProfileColors` |
-| `front-walvy/expo/app/(auth)/financial-profile.tsx` | Entry point de ruta (render de `FinancialProfileScreen`) |
-| `front-walvy/expo/app/(auth)/onboarding.tsx` | Destino de todas las CTAs de onboarding |
+Contratos del backend: `back-walvy/docs/api/profile/` (`financial.md`, `diagnosis.md`, `disponible.md`, `instruments.md`) y `back-walvy/docs/api/budget/top-recurrentes.md`.
