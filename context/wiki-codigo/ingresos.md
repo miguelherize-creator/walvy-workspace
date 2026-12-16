@@ -98,8 +98,8 @@ gris que la app ya emplea para cifras sin dato.
 
 ## En el detalle de la categoría
 
-«Revisar detalles» abre el detalle de Ingresos con las mismas cifras y la misma
-regla de Esperados. Cambia la presentación: no lleva etiqueta, los detectados van
+«Revisar detalles» abre el detalle de Ingresos con las mismas cifras, los mismos
+estados y los mismos avisos. Cambia la presentación: no lleva etiqueta, los detectados van
 en el encabezado y cada subcategoría dice qué porcentaje de los ingresos
 representa.
 
@@ -108,9 +108,6 @@ ingresos, ni esperado, ni pendientes, la sección Ingresos no se muestra.
 
 ## Lo que no cierra
 
-- **El detalle no conoce los ingresos por validar.** La tarjeta puede decir
-  «Ingresos por validar» y, al abrir el detalle, verse un déficit o un balanceado
-  sin aviso de que falta revisar.
 - **Con ingreso declarado y sin nada detectado no hay «Déficit mensual».** Hoy se
   trata como falta de dato. Falta que Producto confirme si debería avisar.
 - **Por validar sin ingreso declarado:** la cifra queda roja y la barra azul
@@ -121,7 +118,8 @@ ingresos, ni esperado, ni pendientes, la sección Ingresos no se muestra.
 | Qué | Archivo |
 |---|---|
 | Estado, etiqueta, aviso, colores y tarjeta | `expo/features/budget/ui/components/IncomeBudgetRow.tsx` (`incomeState`, `resolveExpectedIncome`) |
-| Esperados y por validar de la tarjeta | `expo/features/budget/hooks/useIncomeRow.ts` |
+| Esperados de la tarjeta | `expo/features/budget/hooks/useIncomeRow.ts` |
+| Ingresos por validar (tarjeta y detalle) | `expo/features/budget/hooks/pendingIncome.ts` |
 | Esperados del detalle | `expo/features/budget/hooks/useCategoryDetail.ts` |
 | Déficit en la portada | `expo/features/budget/hooks/useCategoriesToReview.ts` |
 | Suma de Detectados | `back-walvy/src/budget/utils/monthly-movement-query.util.ts` (`computeIngresoMensual`) |
