@@ -8,6 +8,7 @@ Cómo está construido el código hoy y cómo trabajamos sobre él. Pensado para
 | [`frontend.md`](frontend.md) | `front-walvy` — Expo / React Native: routing, Feature-First, capa `api/`, tema, tests |
 | [`integracion-modulos.md`](integracion-modulos.md) | Cómo se conectan M01, M02 y M04, y dónde enchufan M05 y M06 |
 | [`reglas-financieras.md`](reglas-financieras.md) | La arquitectura del motor de reglas: capas, puertos, proyecciones e invariantes |
+| [`ingresos.md`](ingresos.md) | Estados y etiquetas de la tarjeta Ingresos (M05): de dónde sale cada monto y cuándo aparece cada aviso |
 
 **Foto de referencia:** `origin/qa` — back `dd713df`, front `f64c1a5`, ambos del
 2026-09-06. M04 ya está en `qa`: el motor, sus 438 tests y los contratos de
