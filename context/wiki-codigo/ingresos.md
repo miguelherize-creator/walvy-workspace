@@ -3,9 +3,8 @@
 Cómo decide la app qué mostrar en la tarjeta **Ingresos** de «Tus categorías del
 mes» (Presupuesto vivo, M05) y en su detalle.
 
-Levantado del código el 2026-12-16: front en la rama
-`fix/m05-ingresos-sin-presupuesto` ([front-walvy#636](https://github.com/KabeliDev/front-walvy/pull/636),
-sin mezclar a esa fecha) y back en `develop`. Las capturas son del simulador con
+Levantado del código el 2026-12-16, en `develop` de front
+([front-walvy#636](https://github.com/KabeliDev/front-walvy/pull/636)) y de back. Las capturas son del simulador con
 montos de ejemplo, los mismos del Figma
 [`8017:10741`](https://www.figma.com/design/v45c4HTKnPnU0XABMa5vjY/Walvi-APP---Edificate-Inteligente?node-id=8017-10741).
 
